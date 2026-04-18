@@ -49,20 +49,40 @@ data class AdmissionRecord(
     val customFields: List<CustomFieldEntry>
 )
 
-fun AdmissionFormData.toRecord(existingCount: Int): AdmissionRecord {
-    val ts = System.currentTimeMillis()
-    val year = java.text.SimpleDateFormat("yyyy", java.util.Locale.US).format(java.util.Date(ts))
-    val generatedId = if (uniqueId.isBlank()) {
-        "STU-$year-${(existingCount + 1).toString().padStart(3, '0')}"
-    } else {
-        uniqueId
-    }
+fun AdmissionRecord.toFormData(): AdmissionFormData {
+    return AdmissionFormData(
+        fullName = fullName,
+        uniqueId = uniqueId,
+        dateOfBirth = dateOfBirth,
+        gender = gender,
+        photoUri = photoUri,
+        primaryGuardianName = primaryGuardianName,
+        relationship = relationship,
+        guardianPhone = guardianPhone,
+        guardianEmail = guardianEmail,
+        emergencyContactName = emergencyContactName,
+        emergencyPhone = emergencyPhone,
+        schoolCollegeName = schoolCollegeName,
+        yearOfPassing = yearOfPassing,
+        gradePercentage = gradePercentage,
+        course = course,
+        batch = batch,
+        studentCategory = studentCategory,
+        customFields = customFields
+    )
+}
+
+fun AdmissionFormData.toRecord(
+    systemGeneratedId: String,
+    createdAtOverride: Long? = null
+): AdmissionRecord {
+    val ts = createdAtOverride ?: System.currentTimeMillis()
 
     return AdmissionRecord(
-        admissionId = generatedId,
+        admissionId = systemGeneratedId,
         createdAt = ts,
         fullName = fullName,
-        uniqueId = generatedId,
+        uniqueId = systemGeneratedId,
         dateOfBirth = dateOfBirth,
         gender = gender,
         photoUri = photoUri,

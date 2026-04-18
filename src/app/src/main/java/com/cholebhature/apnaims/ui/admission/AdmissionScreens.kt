@@ -1,5 +1,6 @@
 package com.cholebhature.apnaims.ui.admission
 
+import android.app.DatePickerDialog
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
@@ -49,20 +51,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectTapGestures
 import coil.compose.AsyncImage
 import com.cholebhature.apnaims.data.AdmissionFormData
 import com.cholebhature.apnaims.data.AdmissionRecord
 import com.cholebhature.apnaims.data.CustomFieldEntry
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun AdmissionListScreen(
     admissions: List<AdmissionRecord>,
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
+    onEditAdmission: (AdmissionRecord) -> Unit,
     onAddAdmission: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -250,11 +258,21 @@ fun AdmissionListScreen(
                             }
                         }
 
-                        Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
-                            contentDescription = null,
-                            tint = Color(0xFF9AA8BA)
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { onEditAdmission(admission) }, modifier = Modifier.size(28.dp)) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = null,
+                                    tint = Color(0xFF5F6D81),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFF9AA8BA)
+                            )
+                        }
                     }
                 }
             }
@@ -360,10 +378,14 @@ private fun PersonalDetailsStep(formData: AdmissionFormData, onChange: (Admissio
         LabeledInput("FULL NAME", "e.g. Jonathan Alexander Doe", formData.fullName) {
             onChange(formData.copy(fullName = it))
         }
-        LabeledInput("UNIQUE ID", "ADM-2024-8892-X", formData.uniqueId) {
-            onChange(formData.copy(uniqueId = it))
-        }
-        LabeledInput("DATE OF BIRTH", "mm/dd/yyyy", formData.dateOfBirth) {
+        LabeledInput(
+            label = "UNIQUE ID",
+            placeholder = "Auto-generated",
+            value = formData.uniqueId,
+            readOnly = true,
+            onValueChange = {}
+        )
+        LabeledDateInput("DATE OF BIRTH", "mm/dd/yyyy", formData.dateOfBirth, "MM/dd/yyyy") {
             onChange(formData.copy(dateOfBirth = it))
         }
 
@@ -636,6 +658,7 @@ private fun LabeledInput(
     label: String,
     placeholder: String,
     value: String,
+    readOnly: Boolean = false,
     onValueChange: (String) -> Unit
 ) {
     Text(
@@ -649,6 +672,7 @@ private fun LabeledInput(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        readOnly = readOnly,
         placeholder = { Text(text = placeholder, color = Color(0xFFA4AFC0), fontSize = 12.sp) },
         singleLine = true,
         shape = RoundedCornerShape(8.dp),
@@ -659,6 +683,64 @@ private fun LabeledInput(
             unfocusedContainerColor = Color(0xFFFCFCFD)
         ),
         modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun LabeledDateInput(
+    label: String,
+    placeholder: String,
+    value: String,
+    formatPattern: String,
+    onValueChange: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val calendar = remember { Calendar.getInstance() }
+    val formatter = remember(formatPattern) { SimpleDateFormat(formatPattern, Locale.US) }
+    val openPicker = {
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                calendar.set(year, month, dayOfMonth)
+                onValueChange(formatter.format(calendar.time))
+            },
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH),
+            calendar.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
+    Text(
+        text = label,
+        color = Color(0xFF9EA3AE),
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)
+    )
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = {},
+        readOnly = true,
+        placeholder = { Text(text = placeholder, color = Color(0xFFA4AFC0), fontSize = 12.sp) },
+        singleLine = true,
+        trailingIcon = {
+            IconButton(onClick = openPicker) {
+                Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = Color(0xFF8B96A9))
+            }
+        },
+        shape = RoundedCornerShape(8.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Color(0xFFE1E5ED),
+            unfocusedBorderColor = Color(0xFFE1E5ED),
+            focusedContainerColor = Color(0xFFFCFCFD),
+            unfocusedContainerColor = Color(0xFFFCFCFD)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { openPicker() })
+            }
     )
 }
 

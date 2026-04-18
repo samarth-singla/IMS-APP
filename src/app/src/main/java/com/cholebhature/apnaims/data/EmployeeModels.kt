@@ -45,17 +45,38 @@ data class EmployeeRecord(
     val customFields: List<CustomFieldEntry>
 )
 
-fun EmployeeFormData.toRecord(existingCount: Int): EmployeeRecord {
-    val ts = System.currentTimeMillis()
-    val year = java.text.SimpleDateFormat("yyyy", java.util.Locale.US).format(java.util.Date(ts))
-    val generatedId = if (employeeId.isBlank()) {
-        "EMP-$year-${(existingCount + 1).toString().padStart(3, '0')}"
-    } else {
-        employeeId
-    }
+fun EmployeeRecord.toFormData(): EmployeeFormData {
+    return EmployeeFormData(
+        fullName = fullName,
+        dob = dob,
+        gender = gender,
+        employeeId = employeeId,
+        photoUri = photoUri,
+        department = department,
+        designation = designation,
+        joiningDate = joiningDate,
+        employmentType = employmentType,
+        phone = phone,
+        email = email,
+        emergencyContact = emergencyContact,
+        basicSalary = basicSalary,
+        allowances = allowances,
+        deductions = deductions,
+        bankAccountNumber = bankAccountNumber,
+        ifscBankName = ifscBankName,
+        status = status,
+        customFields = customFields
+    )
+}
+
+fun EmployeeFormData.toRecord(
+    systemGeneratedId: String,
+    createdAtOverride: Long? = null
+): EmployeeRecord {
+    val ts = createdAtOverride ?: System.currentTimeMillis()
 
     return EmployeeRecord(
-        employeeId = generatedId,
+        employeeId = systemGeneratedId,
         createdAt = ts,
         fullName = fullName,
         dob = dob,

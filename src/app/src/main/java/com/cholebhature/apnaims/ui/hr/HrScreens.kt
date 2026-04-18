@@ -1,5 +1,6 @@
 package com.cholebhature.apnaims.ui.hr
 
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
@@ -50,20 +52,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectTapGestures
 import coil.compose.AsyncImage
 import com.cholebhature.apnaims.data.CustomFieldEntry
 import com.cholebhature.apnaims.data.EmployeeFormData
 import com.cholebhature.apnaims.data.EmployeeRecord
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun HrEmployeesScreen(
     employees: List<EmployeeRecord>,
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
+    onOpenPayroll: () -> Unit,
+    onOpenLeave: () -> Unit,
+    onEditEmployee: (EmployeeRecord) -> Unit,
     onAddEmployee: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -151,8 +161,18 @@ fun HrEmployeesScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            HrQuickCard(icon = Icons.Outlined.Wallet, label = "PAYROLL", modifier = Modifier.weight(1f))
-            HrQuickCard(icon = Icons.Outlined.CalendarMonth, label = "LEAVE", modifier = Modifier.weight(1f))
+            HrQuickCard(
+                icon = Icons.Outlined.Wallet,
+                label = "PAYROLL",
+                modifier = Modifier.weight(1f),
+                onClick = onOpenPayroll
+            )
+            HrQuickCard(
+                icon = Icons.Outlined.CalendarMonth,
+                label = "LEAVE",
+                modifier = Modifier.weight(1f),
+                onClick = onOpenLeave
+            )
         }
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -250,6 +270,17 @@ fun HrEmployeesScreen(
                             letterSpacing = 0.8.sp
                         )
                     }
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    IconButton(onClick = { onEditEmployee(employee) }, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = null,
+                            tint = Color(0xFF3F4754),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -339,7 +370,7 @@ fun AddEmployeeScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Box(modifier = Modifier.weight(1f)) {
-                        LabeledInput("Date of Birth", "mm/dd/yyyy", formData.dob) {
+                        LabeledDateInput("Date of Birth", "mm/dd/yyyy", formData.dob, "MM/dd/yyyy") {
                             onFormDataChange(formData.copy(dob = it))
                         }
                     }
@@ -350,9 +381,13 @@ fun AddEmployeeScreen(
                     }
                 }
 
-                LabeledInput("Employee ID", "EMP-2024-089", formData.employeeId) {
-                    onFormDataChange(formData.copy(employeeId = it))
-                }
+                LabeledInput(
+                    label = "Employee ID",
+                    placeholder = "Auto-generated",
+                    value = formData.employeeId,
+                    readOnly = true,
+                    onValueChange = {}
+                )
             }
 
             EmployeeSection(title = "JOB DETAILS") {
@@ -362,7 +397,7 @@ fun AddEmployeeScreen(
                 LabeledInput("Designation / Role", "Senior Developer", formData.designation) {
                     onFormDataChange(formData.copy(designation = it))
                 }
-                LabeledInput("Date of Joining", "mm/dd/yyyy", formData.joiningDate) {
+                LabeledDateInput("Date of Joining", "mm/dd/yyyy", formData.joiningDate, "MM/dd/yyyy") {
                     onFormDataChange(formData.copy(joiningDate = it))
                 }
 
@@ -513,10 +548,13 @@ fun AddEmployeeScreen(
 private fun HrQuickCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     Card(
-        modifier = modifier,
+        modifier = modifier.then(
+            if (onClick != null) Modifier.clickable { onClick() } else Modifier
+        ),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFECECEF)),
         shape = RoundedCornerShape(0.dp)
     ) {
@@ -559,7 +597,7 @@ private fun EmployeeSection(
 }
 
 @Composable
-private fun SearchField(
+internal fun SearchField(
     placeholder: String,
     value: String,
     onValueChange: (String) -> Unit
@@ -586,6 +624,7 @@ private fun LabeledInput(
     label: String,
     placeholder: String,
     value: String,
+    readOnly: Boolean = false,
     onValueChange: (String) -> Unit
 ) {
     Text(
@@ -598,6 +637,7 @@ private fun LabeledInput(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        readOnly = readOnly,
         singleLine = true,
         placeholder = { Text(placeholder, color = Color(0xFFADB3BF), fontSize = 12.sp) },
         shape = RoundedCornerShape(6.dp),
@@ -608,5 +648,62 @@ private fun LabeledInput(
             unfocusedBorderColor = Color(0xFFDDE2EA)
         ),
         modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun LabeledDateInput(
+    label: String,
+    placeholder: String,
+    value: String,
+    formatPattern: String,
+    onValueChange: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val calendar = remember { Calendar.getInstance() }
+    val formatter = remember(formatPattern) { SimpleDateFormat(formatPattern, Locale.US) }
+    val openPicker = {
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                calendar.set(year, month, dayOfMonth)
+                onValueChange(formatter.format(calendar.time))
+            },
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH),
+            calendar.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
+    Text(
+        text = label,
+        color = Color(0xFF8E95A3),
+        fontSize = 11.sp,
+        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+    )
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = {},
+        readOnly = true,
+        singleLine = true,
+        placeholder = { Text(placeholder, color = Color(0xFFADB3BF), fontSize = 12.sp) },
+        trailingIcon = {
+            IconButton(onClick = openPicker) {
+                Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = Color(0xFF8F96A3))
+            }
+        },
+        shape = RoundedCornerShape(6.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = Color.White,
+            unfocusedContainerColor = Color.White,
+            focusedBorderColor = Color(0xFFDDE2EA),
+            unfocusedBorderColor = Color(0xFFDDE2EA)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { openPicker() })
+            }
     )
 }
