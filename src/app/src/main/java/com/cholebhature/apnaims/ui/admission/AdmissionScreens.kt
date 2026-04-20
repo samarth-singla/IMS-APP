@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreVert
@@ -37,11 +38,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,16 +76,27 @@ fun AdmissionListScreen(
     admissions: List<AdmissionRecord>,
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
+    onOpenStudentProfile: (AdmissionRecord) -> Unit,
     onEditAdmission: (AdmissionRecord) -> Unit,
+    onToggleAdmissionStatus: (AdmissionRecord) -> Unit,
+    onDeleteAdmission: (AdmissionRecord) -> Unit,
     onAddAdmission: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var activeFilter by remember { mutableStateOf("All") }
 
     val filteredAdmissions = admissions.filter {
         val q = query.trim().lowercase()
-        q.isEmpty() ||
+        val queryMatch = q.isEmpty() ||
             it.fullName.lowercase().contains(q) ||
             it.uniqueId.lowercase().contains(q)
+
+        val statusMatch = when (activeFilter) {
+            "All" -> true
+            else -> it.studentStatus.equals(activeFilter, ignoreCase = true)
+        }
+
+        queryMatch && statusMatch
     }
 
     Column(
@@ -170,6 +187,28 @@ fun AdmissionListScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("All", "Active", "Inactive", "Alumni").forEach { status ->
+                    val selected = activeFilter == status
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (selected) Color(0xFF2E5AE8) else Color(0xFFDCE2EF),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .clickable { activeFilter = status }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = status,
+                            color = if (selected) Color.White else Color(0xFF2A3A52),
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
             if (filteredAdmissions.isEmpty()) {
                 Card(
                     shape = RoundedCornerShape(12.dp),
@@ -192,7 +231,7 @@ fun AdmissionListScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 10.dp)
-                        .clickable { }
+                        .clickable { onOpenStudentProfile(admission) }
                 ) {
                     Row(
                         modifier = Modifier
@@ -241,6 +280,30 @@ fun AdmissionListScreen(
                                 color = Color(0xFF607086),
                                 fontSize = 12.sp
                             )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .background(
+                                        when (admission.studentStatus.lowercase()) {
+                                            "inactive" -> Color(0xFFF4DCDD)
+                                            "alumni" -> Color(0xFFD8ECE2)
+                                            else -> Color(0xFFDCE6FF)
+                                        },
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = admission.studentStatus.uppercase(),
+                                    color = when (admission.studentStatus.lowercase()) {
+                                        "inactive" -> Color(0xFFB93A3A)
+                                        "alumni" -> Color(0xFF1F7D4E)
+                                        else -> Color(0xFF2E5AE8)
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             Spacer(modifier = Modifier.height(2.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
@@ -256,6 +319,21 @@ fun AdmissionListScreen(
                                     fontSize = 11.sp
                                 )
                             }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0xFFF2F5FB), RoundedCornerShape(8.dp))
+                                    .clickable { onToggleAdmissionStatus(admission) }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = if (admission.studentStatus.equals("inactive", true)) "Mark Active" else "Mark Inactive",
+                                    color = Color(0xFF335C9B),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -264,6 +342,14 @@ fun AdmissionListScreen(
                                     imageVector = Icons.Outlined.Edit,
                                     contentDescription = null,
                                     tint = Color(0xFF5F6D81),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(onClick = { onDeleteAdmission(admission) }, modifier = Modifier.size(28.dp)) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = Color(0xFFC54B4B),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -284,6 +370,11 @@ fun AdmissionListScreen(
 fun NewAdmissionFormScreen(
     step: Int,
     formData: AdmissionFormData,
+    courseOptions: List<String>,
+    batchOptions: List<String>,
+    subjectOptions: List<String>,
+    studentCategoryOptions: List<String>,
+    autoGenerateUniqueId: Boolean,
     onFormDataChange: (AdmissionFormData) -> Unit,
     modifier: Modifier = Modifier,
     onBack: () -> Unit,
@@ -323,10 +414,17 @@ fun NewAdmissionFormScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             when (step) {
-                1 -> PersonalDetailsStep(formData, onFormDataChange)
+                1 -> PersonalDetailsStep(formData, autoGenerateUniqueId, onFormDataChange)
                 2 -> ContactGuardianStep(formData, onFormDataChange)
                 3 -> PreviousEducationStep(formData, onFormDataChange)
-                4 -> CourseBatchStep(formData, onFormDataChange)
+                4 -> CourseBatchStep(
+                    formData = formData,
+                    courseOptions = courseOptions,
+                    batchOptions = batchOptions,
+                    subjectOptions = subjectOptions,
+                    studentCategoryOptions = studentCategoryOptions,
+                    onChange = onFormDataChange
+                )
                 else -> CustomFieldsStep(formData, onFormDataChange)
             }
         }
@@ -356,7 +454,11 @@ fun NewAdmissionFormScreen(
 }
 
 @Composable
-private fun PersonalDetailsStep(formData: AdmissionFormData, onChange: (AdmissionFormData) -> Unit) {
+private fun PersonalDetailsStep(
+    formData: AdmissionFormData,
+    autoGenerateUniqueId: Boolean,
+    onChange: (AdmissionFormData) -> Unit
+) {
     val context = LocalContext.current
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -380,10 +482,14 @@ private fun PersonalDetailsStep(formData: AdmissionFormData, onChange: (Admissio
         }
         LabeledInput(
             label = "UNIQUE ID",
-            placeholder = "Auto-generated",
+            placeholder = if (autoGenerateUniqueId) "Auto-generated" else "Enter unique ID",
             value = formData.uniqueId,
-            readOnly = true,
-            onValueChange = {}
+            readOnly = autoGenerateUniqueId,
+            onValueChange = {
+                if (!autoGenerateUniqueId) {
+                    onChange(formData.copy(uniqueId = it))
+                }
+            }
         )
         LabeledDateInput("DATE OF BIRTH", "mm/dd/yyyy", formData.dateOfBirth, "MM/dd/yyyy") {
             onChange(formData.copy(dateOfBirth = it))
@@ -455,6 +561,10 @@ private fun PersonalDetailsStep(formData: AdmissionFormData, onChange: (Admissio
 
 @Composable
 private fun ContactGuardianStep(formData: AdmissionFormData, onChange: (AdmissionFormData) -> Unit) {
+    var guardianPhoneError by remember { mutableStateOf<String?>(null) }
+    var guardianEmailError by remember { mutableStateOf<String?>(null) }
+    var emergencyPhoneError by remember { mutableStateOf<String?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -474,13 +584,36 @@ private fun ContactGuardianStep(formData: AdmissionFormData, onChange: (Admissio
         LabeledInput("PRIMARY GUARDIAN NAME", "Full Name", formData.primaryGuardianName) {
             onChange(formData.copy(primaryGuardianName = it))
         }
-        LabeledInput("RELATIONSHIP", "Select relationship", formData.relationship) {
-            onChange(formData.copy(relationship = it))
+        LabeledDropdownInput(
+            label = "RELATIONSHIP",
+            selectedValue = formData.relationship,
+            placeholder = "Select relationship",
+            options = listOf("Father", "Mother", "Guardian", "Brother", "Sister", "Uncle", "Aunt", "Other")
+        ) { selected ->
+            onChange(formData.copy(relationship = selected))
         }
-        LabeledInput("PHONE NUMBER", "+1 (555) 000-0000", formData.guardianPhone) {
+        LabeledInput(
+            label = "PHONE NUMBER",
+            placeholder = "+1 (555) 000-0000",
+            value = formData.guardianPhone,
+            errorMessage = guardianPhoneError
+        ) {
+            val digits = countDigits(it)
+            guardianPhoneError = when {
+                it.isNotBlank() && !isPhoneInputAllowed(it) -> "Only digits and + - ( ) are allowed"
+                digits > 15 -> "Phone number cannot exceed 15 digits"
+                it.isNotBlank() && digits in 1..9 -> "Phone number should be 10 to 15 digits"
+                else -> null
+            }
             onChange(formData.copy(guardianPhone = it))
         }
-        LabeledInput("EMAIL", "guardian@email.com", formData.guardianEmail) {
+        LabeledInput(
+            label = "EMAIL",
+            placeholder = "guardian@email.com",
+            value = formData.guardianEmail,
+            errorMessage = guardianEmailError
+        ) {
+            guardianEmailError = if (it.isNotBlank() && !isValidEmailInput(it)) "Please enter a valid email" else null
             onChange(formData.copy(guardianEmail = it))
         }
 
@@ -488,7 +621,19 @@ private fun ContactGuardianStep(formData: AdmissionFormData, onChange: (Admissio
         LabeledInput("CONTACT NAME", "Full Name", formData.emergencyContactName) {
             onChange(formData.copy(emergencyContactName = it))
         }
-        LabeledInput("PHONE NUMBER", "+1 (555) 000-0000", formData.emergencyPhone) {
+        LabeledInput(
+            label = "PHONE NUMBER",
+            placeholder = "+1 (555) 000-0000",
+            value = formData.emergencyPhone,
+            errorMessage = emergencyPhoneError
+        ) {
+            val digits = countDigits(it)
+            emergencyPhoneError = when {
+                it.isNotBlank() && !isPhoneInputAllowed(it) -> "Only digits and + - ( ) are allowed"
+                digits > 15 -> "Phone number cannot exceed 15 digits"
+                it.isNotBlank() && digits in 1..9 -> "Phone number should be 10 to 15 digits"
+                else -> null
+            }
             onChange(formData.copy(emergencyPhone = it))
         }
     }
@@ -496,6 +641,8 @@ private fun ContactGuardianStep(formData: AdmissionFormData, onChange: (Admissio
 
 @Composable
 private fun PreviousEducationStep(formData: AdmissionFormData, onChange: (AdmissionFormData) -> Unit) {
+    var gradeError by remember { mutableStateOf<String?>(null) }
+
     Column {
         Text("Previous Education History", color = Color(0xFF1D2026), fontWeight = FontWeight.Bold, fontSize = 29.sp, lineHeight = 34.sp)
         Spacer(modifier = Modifier.height(8.dp))
@@ -513,10 +660,26 @@ private fun PreviousEducationStep(formData: AdmissionFormData, onChange: (Admiss
             LabeledInput("SCHOOL/COLLEGE NAME", "Enter institution name", formData.schoolCollegeName) {
                 onChange(formData.copy(schoolCollegeName = it))
             }
-            LabeledInput("YEAR OF PASSING", "Select Year", formData.yearOfPassing) {
-                onChange(formData.copy(yearOfPassing = it))
+            val years = (Calendar.getInstance().get(Calendar.YEAR) downTo 1990).map { it.toString() }
+            LabeledDropdownInput(
+                label = "YEAR OF PASSING",
+                selectedValue = formData.yearOfPassing,
+                placeholder = "Select Year",
+                options = years
+            ) { selected ->
+                onChange(formData.copy(yearOfPassing = selected))
             }
-            LabeledInput("GRADE/PERCENTAGE", "e.g. 85% or 3.8 GPA", formData.gradePercentage) {
+            LabeledInput(
+                label = "GRADE/PERCENTAGE",
+                placeholder = "e.g. 85% or 3.8 GPA",
+                value = formData.gradePercentage,
+                errorMessage = gradeError
+            ) {
+                gradeError = if (it.isNotBlank() && !isValidGradeInputText(it)) {
+                    "Use formats like 85% or 3.8"
+                } else {
+                    null
+                }
                 onChange(formData.copy(gradePercentage = it))
             }
         }
@@ -524,7 +687,14 @@ private fun PreviousEducationStep(formData: AdmissionFormData, onChange: (Admiss
 }
 
 @Composable
-private fun CourseBatchStep(formData: AdmissionFormData, onChange: (AdmissionFormData) -> Unit) {
+private fun CourseBatchStep(
+    formData: AdmissionFormData,
+    courseOptions: List<String>,
+    batchOptions: List<String>,
+    subjectOptions: List<String>,
+    studentCategoryOptions: List<String>,
+    onChange: (AdmissionFormData) -> Unit
+) {
     Column {
         Text("Course & Batch Selection", color = Color(0xFF1D2026), fontWeight = FontWeight.Bold, fontSize = 33.sp, lineHeight = 38.sp)
         Spacer(modifier = Modifier.height(8.dp))
@@ -536,14 +706,45 @@ private fun CourseBatchStep(formData: AdmissionFormData, onChange: (AdmissionFor
         )
         Spacer(modifier = Modifier.height(16.dp))
 
-        LabeledInput("SELECT COURSE", "Choose a course", formData.course) {
-            onChange(formData.copy(course = it))
+        LabeledDropdownInput(
+            label = "SELECT COURSE",
+            selectedValue = formData.course,
+            placeholder = "Choose a course",
+            options = courseOptions
+        ) { selected ->
+            onChange(formData.copy(course = selected))
         }
-        LabeledInput("SELECT BATCH", "Choose a batch", formData.batch) {
-            onChange(formData.copy(batch = it))
+        LabeledDropdownInput(
+            label = "SELECT BATCH",
+            selectedValue = formData.batch,
+            placeholder = "Choose a batch",
+            options = batchOptions
+        ) { selected ->
+            onChange(formData.copy(batch = selected))
         }
-        LabeledInput("STUDENT CATEGORY", "Select category", formData.studentCategory) {
-            onChange(formData.copy(studentCategory = it))
+        LabeledDropdownInput(
+            label = "SELECT SUBJECT",
+            selectedValue = formData.preferredSubject,
+            placeholder = "Choose a subject",
+            options = subjectOptions
+        ) { selected ->
+            onChange(formData.copy(preferredSubject = selected))
+        }
+        LabeledDropdownInput(
+            label = "STUDENT STATUS",
+            selectedValue = formData.studentStatus,
+            placeholder = "Select status",
+            options = listOf("Active", "Inactive")
+        ) { selected ->
+            onChange(formData.copy(studentStatus = selected))
+        }
+        LabeledDropdownInput(
+            label = "STUDENT CATEGORY",
+            selectedValue = formData.studentCategory,
+            placeholder = "Select category",
+            options = studentCategoryOptions
+        ) { selected ->
+            onChange(formData.copy(studentCategory = selected))
         }
     }
 }
@@ -647,7 +848,10 @@ private fun SearchField(
             focusedBorderColor = Color(0xFFDCE1EB),
             unfocusedBorderColor = Color(0xFFDCE1EB),
             focusedContainerColor = Color(0xFFF9FAFC),
-            unfocusedContainerColor = Color(0xFFF9FAFC)
+            unfocusedContainerColor = Color(0xFFF9FAFC),
+            focusedTextColor = Color(0xFF151A22),
+            unfocusedTextColor = Color(0xFF151A22),
+            cursorColor = Color(0xFF151A22)
         ),
         modifier = Modifier.fillMaxWidth()
     )
@@ -659,6 +863,7 @@ private fun LabeledInput(
     placeholder: String,
     value: String,
     readOnly: Boolean = false,
+    errorMessage: String? = null,
     onValueChange: (String) -> Unit
 ) {
     Text(
@@ -673,6 +878,7 @@ private fun LabeledInput(
         value = value,
         onValueChange = onValueChange,
         readOnly = readOnly,
+        isError = errorMessage != null,
         placeholder = { Text(text = placeholder, color = Color(0xFFA4AFC0), fontSize = 12.sp) },
         singleLine = true,
         shape = RoundedCornerShape(8.dp),
@@ -680,10 +886,43 @@ private fun LabeledInput(
             focusedBorderColor = Color(0xFFE1E5ED),
             unfocusedBorderColor = Color(0xFFE1E5ED),
             focusedContainerColor = Color(0xFFFCFCFD),
-            unfocusedContainerColor = Color(0xFFFCFCFD)
+            unfocusedContainerColor = Color(0xFFFCFCFD),
+            focusedTextColor = Color(0xFF151A22),
+            unfocusedTextColor = Color(0xFF151A22),
+            cursorColor = Color(0xFF151A22)
         ),
         modifier = Modifier.fillMaxWidth()
     )
+
+    if (errorMessage != null) {
+        Text(
+            text = errorMessage,
+            color = Color(0xFFC33D3D),
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+}
+
+private fun isPhoneInputAllowed(value: String): Boolean {
+    return value.all { it.isDigit() || it == '+' || it == '-' || it == '(' || it == ')' || it == ' ' }
+}
+
+private fun countDigits(value: String): Int = value.count { it.isDigit() }
+
+private fun isValidEmailInput(email: String): Boolean {
+    return android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
+}
+
+private fun isValidGradeInputText(value: String): Boolean {
+    val cleaned = value.trim().replace("GPA", "", ignoreCase = true).trim()
+    if (cleaned.endsWith("%")) {
+        val percentage = cleaned.removeSuffix("%").trim().toDoubleOrNull() ?: return false
+        return percentage in 0.0..100.0
+    }
+
+    val gpa = cleaned.toDoubleOrNull() ?: return false
+    return gpa in 0.0..10.0
 }
 
 @Composable
@@ -734,7 +973,10 @@ private fun LabeledDateInput(
             focusedBorderColor = Color(0xFFE1E5ED),
             unfocusedBorderColor = Color(0xFFE1E5ED),
             focusedContainerColor = Color(0xFFFCFCFD),
-            unfocusedContainerColor = Color(0xFFFCFCFD)
+            unfocusedContainerColor = Color(0xFFFCFCFD),
+            focusedTextColor = Color(0xFF151A22),
+            unfocusedTextColor = Color(0xFF151A22),
+            cursorColor = Color(0xFF151A22)
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -742,6 +984,68 @@ private fun LabeledDateInput(
                 detectTapGestures(onTap = { openPicker() })
             }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LabeledDropdownInput(
+    label: String,
+    selectedValue: String,
+    placeholder: String,
+    options: List<String>,
+    onValueSelected: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Text(
+        text = label,
+        color = Color(0xFF9EA3AE),
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)
+    )
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded }
+    ) {
+        OutlinedTextField(
+            value = selectedValue,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            placeholder = { Text(text = placeholder, color = Color(0xFFA4AFC0), fontSize = 12.sp) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            shape = RoundedCornerShape(8.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Color(0xFFE1E5ED),
+                unfocusedBorderColor = Color(0xFFE1E5ED),
+                focusedContainerColor = Color(0xFFFCFCFD),
+                unfocusedContainerColor = Color(0xFFFCFCFD),
+                focusedTextColor = Color(0xFF151A22),
+                unfocusedTextColor = Color(0xFF151A22)
+            ),
+            modifier = Modifier
+                .menuAnchor()
+                .fillMaxWidth()
+        )
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = Color(0xFFFFFFFF)
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option, color = Color(0xFF151A22)) },
+                    onClick = {
+                        onValueSelected(option)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
 }
 
 @Composable

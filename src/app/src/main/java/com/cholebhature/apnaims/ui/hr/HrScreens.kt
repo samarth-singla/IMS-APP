@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
@@ -38,11 +39,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,13 +79,17 @@ fun HrEmployeesScreen(
     onBack: () -> Unit,
     onOpenPayroll: () -> Unit,
     onOpenLeave: () -> Unit,
+    onOpenEmployeeProfile: (EmployeeRecord) -> Unit,
     onEditEmployee: (EmployeeRecord) -> Unit,
+    onToggleEmployeeStatus: (EmployeeRecord) -> Unit,
+    onDeleteEmployee: (EmployeeRecord) -> Unit,
     onAddEmployee: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf("All") }
 
     val filteredEmployees = employees.filter {
+        val normalizedStatus = normalizeEmployeeStatus(it.status)
         val q = query.trim().lowercase()
         val queryMatch = q.isEmpty() ||
             it.fullName.lowercase().contains(q) ||
@@ -87,7 +97,7 @@ fun HrEmployeesScreen(
 
         val statusMatch = when (activeFilter) {
             "All" -> true
-            else -> it.status.equals(activeFilter, ignoreCase = true)
+            else -> normalizedStatus.equals(activeFilter, ignoreCase = true)
         }
 
         queryMatch && statusMatch
@@ -137,7 +147,7 @@ fun HrEmployeesScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("All", "Active", "On Leave", "Exited").forEach { status ->
+            listOf("All", "Active", "On Leave", "Inactive").forEach { status ->
                 val selected = activeFilter == status
                 Box(
                     modifier = Modifier
@@ -194,12 +204,14 @@ fun HrEmployeesScreen(
         }
 
         filteredEmployees.forEach { employee ->
+            val normalizedStatus = normalizeEmployeeStatus(employee.status)
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 shape = RoundedCornerShape(0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
+                    .clickable { onOpenEmployeeProfile(employee) }
             ) {
                 Row(
                     modifier = Modifier
@@ -252,19 +264,34 @@ fun HrEmployeesScreen(
                                 fontSize = 14.sp
                             )
                         }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .background(Color(0xFFF2F5FB), RoundedCornerShape(8.dp))
+                                .clickable { onToggleEmployeeStatus(employee) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (normalizedStatus.equals("Inactive", true)) "Mark Active" else "Mark Inactive",
+                                color = Color(0xFF335C9B),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
 
                     Box(
                         modifier = Modifier
                             .background(
-                                if (employee.status.equals("Active", true)) Color.Black else Color(0xFFD9D9DD),
+                                if (normalizedStatus.equals("Active", true)) Color.Black else Color(0xFFD9D9DD),
                                 RoundedCornerShape(0.dp)
                             )
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = employee.status.uppercase(),
-                            color = if (employee.status.equals("Active", true)) Color.White else Color(0xFF2F333B),
+                            text = normalizedStatus.uppercase(),
+                            color = if (normalizedStatus.equals("Active", true)) Color.White else Color(0xFF2F333B),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp
@@ -278,6 +305,14 @@ fun HrEmployeesScreen(
                             imageVector = Icons.Outlined.Edit,
                             contentDescription = null,
                             tint = Color(0xFF3F4754),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(onClick = { onDeleteEmployee(employee) }, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFC54B4B),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -297,6 +332,13 @@ fun AddEmployeeScreen(
     onSubmit: () -> Unit
 ) {
     val context = LocalContext.current
+    var phoneError by remember { mutableStateOf<String?>(null) }
+    var emailError by remember { mutableStateOf<String?>(null) }
+    var basicSalaryError by remember { mutableStateOf<String?>(null) }
+    var allowancesError by remember { mutableStateOf<String?>(null) }
+    var deductionsError by remember { mutableStateOf<String?>(null) }
+    var bankAccountError by remember { mutableStateOf<String?>(null) }
+
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
@@ -375,9 +417,12 @@ fun AddEmployeeScreen(
                         }
                     }
                     Box(modifier = Modifier.weight(1f)) {
-                        LabeledInput("Gender", "Select", formData.gender) {
-                            onFormDataChange(formData.copy(gender = it))
-                        }
+                        LabeledDropdownInput(
+                            label = "Gender",
+                            selectedValue = formData.gender,
+                            placeholder = "Select",
+                            options = listOf("Male", "Female", "Other")
+                        ) { selected -> onFormDataChange(formData.copy(gender = selected)) }
                     }
                 }
 
@@ -391,12 +436,18 @@ fun AddEmployeeScreen(
             }
 
             EmployeeSection(title = "JOB DETAILS") {
-                LabeledInput("Department", "Engineering", formData.department) {
-                    onFormDataChange(formData.copy(department = it))
-                }
-                LabeledInput("Designation / Role", "Senior Developer", formData.designation) {
-                    onFormDataChange(formData.copy(designation = it))
-                }
+                LabeledDropdownInput(
+                    label = "Department",
+                    selectedValue = formData.department,
+                    placeholder = "Engineering",
+                    options = listOf("Engineering", "Academics", "Administration", "Finance", "HR", "Operations")
+                ) { selected -> onFormDataChange(formData.copy(department = selected)) }
+                LabeledDropdownInput(
+                    label = "Designation / Role",
+                    selectedValue = formData.designation,
+                    placeholder = "Senior Developer",
+                    options = listOf("Senior Developer", "Academic Coordinator", "Finance Officer", "IT Administrator", "HR Executive")
+                ) { selected -> onFormDataChange(formData.copy(designation = selected)) }
                 LabeledDateInput("Date of Joining", "mm/dd/yyyy", formData.joiningDate, "MM/dd/yyyy") {
                     onFormDataChange(formData.copy(joiningDate = it))
                 }
@@ -422,7 +473,7 @@ fun AddEmployeeScreen(
                 Text("Status", color = Color(0xFF8E95A3), fontSize = 11.sp)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf("Active", "On Leave", "Exited").forEach { status ->
+                    listOf("Active", "On Leave", "Inactive").forEach { status ->
                         val selected = formData.status == status
                         Box(
                             modifier = Modifier
@@ -442,10 +493,18 @@ fun AddEmployeeScreen(
             }
 
             EmployeeSection(title = "CONTACT DETAILS") {
-                LabeledInput("Phone", "+1 (555) 000 0000", formData.phone) {
+                LabeledInput("Phone", "+1 (555) 000 0000", formData.phone, errorMessage = phoneError) {
+                    val digits = countDigits(it)
+                    phoneError = when {
+                        it.isNotBlank() && !isPhoneInputAllowed(it) -> "Only digits and + - ( ) are allowed"
+                        digits > 15 -> "Phone number cannot exceed 15 digits"
+                        it.isNotBlank() && digits in 1..9 -> "Phone number should be 10 to 15 digits"
+                        else -> null
+                    }
                     onFormDataChange(formData.copy(phone = it))
                 }
-                LabeledInput("Email", "john.doe@company.com", formData.email) {
+                LabeledInput("Email", "john.doe@company.com", formData.email, errorMessage = emailError) {
+                    emailError = if (it.isNotBlank() && !isValidEmailInput(it)) "Please enter a valid email" else null
                     onFormDataChange(formData.copy(email = it))
                 }
                 LabeledInput("Emergency Contact", "Name & Phone", formData.emergencyContact) {
@@ -454,16 +513,20 @@ fun AddEmployeeScreen(
             }
 
             EmployeeSection(title = "PAYROLL DETAILS") {
-                LabeledInput("Basic Salary", "$", formData.basicSalary) {
+                LabeledInput("Basic Salary", "$", formData.basicSalary, errorMessage = basicSalaryError) {
+                    basicSalaryError = if (it.isNotBlank() && !it.all { c -> c.isDigit() }) "Only numbers are allowed" else null
                     onFormDataChange(formData.copy(basicSalary = it))
                 }
-                LabeledInput("Allowances", "", formData.allowances) {
+                LabeledInput("Allowances", "", formData.allowances, errorMessage = allowancesError) {
+                    allowancesError = if (it.isNotBlank() && !it.all { c -> c.isDigit() }) "Only numbers are allowed" else null
                     onFormDataChange(formData.copy(allowances = it))
                 }
-                LabeledInput("Deductions", "", formData.deductions) {
+                LabeledInput("Deductions", "", formData.deductions, errorMessage = deductionsError) {
+                    deductionsError = if (it.isNotBlank() && !it.all { c -> c.isDigit() }) "Only numbers are allowed" else null
                     onFormDataChange(formData.copy(deductions = it))
                 }
-                LabeledInput("Bank Account Number", "", formData.bankAccountNumber) {
+                LabeledInput("Bank Account Number", "", formData.bankAccountNumber, errorMessage = bankAccountError) {
+                    bankAccountError = if (it.isNotBlank() && !it.all { c -> c.isDigit() }) "Only numbers are allowed" else null
                     onFormDataChange(formData.copy(bankAccountNumber = it))
                 }
                 LabeledInput("IFSC / Bank Name", "", formData.ifscBankName) {
@@ -544,6 +607,15 @@ fun AddEmployeeScreen(
     }
 }
 
+private fun normalizeEmployeeStatus(status: String): String {
+    return when (status.trim().lowercase()) {
+        "active" -> "Active"
+        "on leave" -> "On Leave"
+        "exited", "inactive", "left", "end of job", "ended" -> "Inactive"
+        else -> "Inactive"
+    }
+}
+
 @Composable
 private fun HrQuickCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -613,7 +685,10 @@ internal fun SearchField(
             focusedContainerColor = Color(0xFFEDEEF1),
             unfocusedContainerColor = Color(0xFFEDEEF1),
             focusedBorderColor = Color(0xFFE0E3E9),
-            unfocusedBorderColor = Color(0xFFE0E3E9)
+            unfocusedBorderColor = Color(0xFFE0E3E9),
+            focusedTextColor = Color(0xFF151A22),
+            unfocusedTextColor = Color(0xFF151A22),
+            cursorColor = Color(0xFF151A22)
         ),
         modifier = Modifier.fillMaxWidth()
     )
@@ -625,6 +700,7 @@ private fun LabeledInput(
     placeholder: String,
     value: String,
     readOnly: Boolean = false,
+    errorMessage: String? = null,
     onValueChange: (String) -> Unit
 ) {
     Text(
@@ -638,6 +714,7 @@ private fun LabeledInput(
         value = value,
         onValueChange = onValueChange,
         readOnly = readOnly,
+        isError = errorMessage != null,
         singleLine = true,
         placeholder = { Text(placeholder, color = Color(0xFFADB3BF), fontSize = 12.sp) },
         shape = RoundedCornerShape(6.dp),
@@ -645,10 +722,32 @@ private fun LabeledInput(
             focusedContainerColor = Color.White,
             unfocusedContainerColor = Color.White,
             focusedBorderColor = Color(0xFFDDE2EA),
-            unfocusedBorderColor = Color(0xFFDDE2EA)
+            unfocusedBorderColor = Color(0xFFDDE2EA),
+            focusedTextColor = Color(0xFF151A22),
+            unfocusedTextColor = Color(0xFF151A22),
+            cursorColor = Color(0xFF151A22)
         ),
         modifier = Modifier.fillMaxWidth()
     )
+
+    if (errorMessage != null) {
+        Text(
+            text = errorMessage,
+            color = Color(0xFFC33D3D),
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+}
+
+private fun isPhoneInputAllowed(value: String): Boolean {
+    return value.all { it.isDigit() || it == '+' || it == '-' || it == '(' || it == ')' || it == ' ' }
+}
+
+private fun countDigits(value: String): Int = value.count { it.isDigit() }
+
+private fun isValidEmailInput(email: String): Boolean {
+    return android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
 }
 
 @Composable
@@ -698,7 +797,9 @@ private fun LabeledDateInput(
             focusedContainerColor = Color.White,
             unfocusedContainerColor = Color.White,
             focusedBorderColor = Color(0xFFDDE2EA),
-            unfocusedBorderColor = Color(0xFFDDE2EA)
+            unfocusedBorderColor = Color(0xFFDDE2EA),
+            focusedTextColor = Color(0xFF151A22),
+            unfocusedTextColor = Color(0xFF151A22)
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -706,4 +807,62 @@ private fun LabeledDateInput(
                 detectTapGestures(onTap = { openPicker() })
             }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LabeledDropdownInput(
+    label: String,
+    selectedValue: String,
+    placeholder: String,
+    options: List<String>,
+    onValueSelected: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Text(
+        text = label,
+        color = Color(0xFF8E95A3),
+        fontSize = 11.sp,
+        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+    )
+
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+        OutlinedTextField(
+            value = selectedValue,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            placeholder = { Text(placeholder, color = Color(0xFFADB3BF), fontSize = 12.sp) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            shape = RoundedCornerShape(6.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Color.White,
+                unfocusedContainerColor = Color.White,
+                focusedBorderColor = Color(0xFFDDE2EA),
+                unfocusedBorderColor = Color(0xFFDDE2EA),
+                focusedTextColor = Color(0xFF151A22),
+                unfocusedTextColor = Color(0xFF151A22)
+            ),
+            modifier = Modifier
+                .menuAnchor()
+                .fillMaxWidth()
+        )
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = Color(0xFFFFFFFF)
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option, color = Color(0xFF151A22)) },
+                    onClick = {
+                        onValueSelected(option)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
 }

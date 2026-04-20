@@ -42,11 +42,13 @@ import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.WorkHistory
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +70,8 @@ import com.cholebhature.apnaims.data.AdmissionRecord
 import com.cholebhature.apnaims.data.EmployeeRecord
 import com.cholebhature.apnaims.data.LeaveApprovalStatus
 import com.cholebhature.apnaims.data.LeaveRequestRecord
+import com.cholebhature.apnaims.data.PayrollDecision
+import com.cholebhature.apnaims.data.PayrollStatus
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -89,7 +93,9 @@ data class EmployeePayslipUi(
     val paidOnLabel: String,
     val basicSalary: Int,
     val allowances: Int,
-    val deductions: Int
+    val deductions: Int,
+    val payrollStatus: PayrollStatus = PayrollStatus.PENDING,
+    val rejectionReason: String = ""
 ) {
     val netPay: Int
         get() = basicSalary + allowances - deductions
@@ -99,6 +105,7 @@ data class EmployeePayslipUi(
 fun EmployeeDashboardScreen(
     employee: EmployeeRecord?,
     leaveRequests: List<LeaveRequestRecord>,
+    payrollDecision: PayrollDecision?,
     modifier: Modifier = Modifier,
     onSignOut: () -> Unit,
     onOpenPayslips: () -> Unit,
@@ -108,7 +115,27 @@ fun EmployeeDashboardScreen(
 ) {
     val employeeId = employee?.employeeId.orEmpty()
     val myRequests = leaveRequests.filter { it.employeeId == employeeId }
+    val latestLeaveRequest = myRequests.maxByOrNull { it.createdAt }
     val approvedLeaves = myRequests.count { it.overallStatus == LeaveApprovalStatus.APPROVED }
+    val currentPayslipDecision = payrollDecision ?: PayrollDecision()
+    val (payslipBadge, payslipBg, payslipFg, payslipSubtitle) = when (currentPayslipDecision.status) {
+        PayrollStatus.APPROVED -> Quad("Approved", Color(0xFFD7F2E2), Color(0xFF1C8F54), "Approved by admin")
+        PayrollStatus.REJECTED -> Quad(
+            "Rejected",
+            Color(0xFFF8D7D7),
+            Color(0xFFBE3A3A),
+            if (currentPayslipDecision.rejectionReason.isBlank()) "Rejected by admin"
+            else "Reason: ${currentPayslipDecision.rejectionReason}"
+        )
+        PayrollStatus.PENDING -> Quad("Pending", Color(0xFFFFEBC4), Color(0xFFB06A00), "Awaiting admin approval")
+    }
+    val (leaveSubtitle, leaveBadge, leaveBadgeBg, leaveBadgeFg) = when (latestLeaveRequest?.overallStatus) {
+        LeaveApprovalStatus.PENDING_HOD -> Quad("Awaiting HOD approval", "Pending", Color(0xFFFFEBC4), Color(0xFFB06A00))
+        LeaveApprovalStatus.PENDING_ADMIN -> Quad("Awaiting Admin approval", "Pending", Color(0xFFFFEBC4), Color(0xFFB06A00))
+        LeaveApprovalStatus.APPROVED -> Quad("Approved", "Approved", Color(0xFFD7F2E2), Color(0xFF1C8F54))
+        LeaveApprovalStatus.REJECTED -> Quad("Rejected", "Rejected", Color(0xFFF8D7D7), Color(0xFFBE3A3A))
+        else -> Quad("No requests yet", "None", Color(0xFFE5E7EB), Color(0xFF6B7280))
+    }
 
     Column(
         modifier = modifier
@@ -215,25 +242,19 @@ fun EmployeeDashboardScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         ActivityRow(
-            title = "March 2026 Payslip",
-            subtitle = "Processed recently",
-            badge = "Approved",
-            badgeBg = Color(0xFFD7F2E2),
-            badgeFg = Color(0xFF1C8F54)
+            title = "Current Month Payslip",
+            subtitle = payslipSubtitle,
+            badge = payslipBadge,
+            badgeBg = payslipBg,
+            badgeFg = payslipFg
         )
         Spacer(modifier = Modifier.height(8.dp))
         ActivityRow(
             title = "Annual Leave Request",
-            subtitle = when (myRequests.firstOrNull()?.overallStatus) {
-                LeaveApprovalStatus.PENDING_HOD -> "Awaiting HOD approval"
-                LeaveApprovalStatus.PENDING_ADMIN -> "Awaiting Admin approval"
-                LeaveApprovalStatus.APPROVED -> "Approved"
-                LeaveApprovalStatus.REJECTED -> "Rejected"
-                else -> "No requests yet"
-            },
-            badge = "Pending",
-            badgeBg = Color(0xFFFFEBC4),
-            badgeFg = Color(0xFFB06A00)
+            subtitle = leaveSubtitle,
+            badge = leaveBadge,
+            badgeBg = leaveBadgeBg,
+            badgeFg = leaveBadgeFg
         )
     }
 }
@@ -286,6 +307,12 @@ fun EmployeePayslipsScreen(
         }
 
         payslips.forEach { payslip ->
+            val (statusLabel, statusBg, statusFg) = when (payslip.payrollStatus) {
+                PayrollStatus.APPROVED -> Triple("APPROVED", Color(0xFFD7F2E2), Color(0xFF1C8F54))
+                PayrollStatus.REJECTED -> Triple("REJECTED", Color(0xFFF8D7D7), Color(0xFFBE3A3A))
+                PayrollStatus.PENDING -> Triple("PENDING", Color(0xFFFFEBC4), Color(0xFFB06A00))
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -297,10 +324,14 @@ fun EmployeePayslipsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(payslip.monthLabel, color = Color(0xFF2A3039), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
                         Spacer(modifier = Modifier.weight(1f))
-                        StatusPill("Approved", bg = Color(0xFFD7F2E2), fg = Color(0xFF1C8F54))
+                        StatusPill(statusLabel, bg = statusBg, fg = statusFg)
                     }
 
                     Text(payslip.paidOnLabel, color = Color(0xFF848B97), fontSize = 11.sp)
+                    if (payslip.payrollStatus == PayrollStatus.REJECTED && payslip.rejectionReason.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("Reason: ${payslip.rejectionReason}", color = Color(0xFF9A3232), fontSize = 11.sp)
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
 
                     PayRow("Basic Salary", formatMoney(payslip.basicSalary), positive = true)
@@ -364,6 +395,19 @@ fun EmployeePayslipDetailsScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        val (statusLabel, statusBg, statusFg) = when (payslip.payrollStatus) {
+            PayrollStatus.APPROVED -> Triple("APPROVED", Color(0xFFD7F2E2), Color(0xFF1C8F54))
+            PayrollStatus.REJECTED -> Triple("REJECTED", Color(0xFFF8D7D7), Color(0xFFBE3A3A))
+            PayrollStatus.PENDING -> Triple("PENDING", Color(0xFFFFEBC4), Color(0xFFB06A00))
+        }
+        StatusPill(statusLabel, statusBg, statusFg)
+        if (payslip.payrollStatus == PayrollStatus.REJECTED && payslip.rejectionReason.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Reason: ${payslip.rejectionReason}", color = Color(0xFF9A3232), fontSize = 12.sp)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
         BreakdownItem("Basic Salary", "Earnings", payslip.basicSalary, positive = true)
         Spacer(modifier = Modifier.height(8.dp))
         BreakdownItem("House Rent Allowance", "Allowance", payslip.allowances, positive = true)
@@ -410,6 +454,7 @@ fun EmployeeApplyLeaveScreen(
     onSubmit: () -> Unit
 ) {
     val context = LocalContext.current
+    var showConfirmDialog by remember { mutableStateOf(false) }
     val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
@@ -521,7 +566,7 @@ fun EmployeeApplyLeaveScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         Button(
-            onClick = onSubmit,
+            onClick = { showConfirmDialog = true },
             enabled = employee != null,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4D6178), disabledContainerColor = Color(0xFF98A4B4)),
             shape = RoundedCornerShape(4.dp),
@@ -532,6 +577,28 @@ fun EmployeeApplyLeaveScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(Icons.Outlined.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
             }
+        }
+
+        if (showConfirmDialog) {
+            AlertDialog(
+                onDismissRequest = { showConfirmDialog = false },
+                title = { Text("Confirm Leave Request", color = Color(0xFF1F2937)) },
+                text = { Text("Are you sure you want to apply for leave?", color = Color(0xFF4B5563)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showConfirmDialog = false
+                        onSubmit()
+                    }) {
+                        Text("Yes, Submit", color = Color(0xFF2D5FB8), fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showConfirmDialog = false }) {
+                        Text("Cancel", color = Color(0xFF6B7280))
+                    }
+                },
+                containerColor = Color.White
+            )
         }
     }
 }
@@ -840,11 +907,17 @@ private fun buildStudentProfileFields(student: AdmissionRecord?): List<ProfileFi
     if (student.uniqueId.isNotBlank()) {
         list += ProfileField(Icons.Outlined.Badge, "STUDENT ID", student.uniqueId)
     }
+    if (student.studentStatus.isNotBlank()) {
+        list += ProfileField(Icons.Outlined.Info, "STATUS", student.studentStatus)
+    }
     if (student.course.isNotBlank() || student.batch.isNotBlank()) {
         val academic = listOf(student.course, student.batch)
             .filter { it.isNotBlank() }
             .joinToString(" • ")
         list += ProfileField(Icons.Outlined.Info, "ACADEMICS", academic)
+    }
+    if (student.preferredSubject.isNotBlank()) {
+        list += ProfileField(Icons.Outlined.Info, "PREFERRED SUBJECT", student.preferredSubject)
     }
     if (student.guardianPhone.isNotBlank()) {
         list += ProfileField(Icons.Outlined.Phone, "GUARDIAN PHONE", student.guardianPhone)
@@ -859,8 +932,22 @@ private fun buildStudentProfileFields(student: AdmissionRecord?): List<ProfileFi
     return list
 }
 
-fun buildEmployeePayslips(employee: EmployeeRecord?): List<EmployeePayslipUi> {
+fun buildEmployeePayslips(employee: EmployeeRecord?, currentMonthDecision: PayrollDecision?): List<EmployeePayslipUi> {
     if (employee == null) return emptyList()
+
+    val currentMonth = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }
+    val prevMonth1 = (currentMonth.clone() as Calendar).apply { add(Calendar.MONTH, -1) }
+    val prevMonth2 = (currentMonth.clone() as Calendar).apply { add(Calendar.MONTH, -2) }
+
+    val monthLabelFormatter = SimpleDateFormat("MMMM yyyy", Locale.US)
+    val paidOnFormatter = SimpleDateFormat("dd MMM yyyy", Locale.US)
+
+    val monthDecision = currentMonthDecision ?: PayrollDecision()
+    val currentMonthPaidLabel = when (monthDecision.status) {
+        PayrollStatus.APPROVED -> "Paid on ${paidOnFormatter.format(currentMonth.time)}"
+        PayrollStatus.REJECTED -> "Rejected by Admin"
+        PayrollStatus.PENDING -> "Awaiting approval"
+    }
 
     val basic = parseIntCurrency(employee.basicSalary).coerceAtLeast(20000)
     val allowanceBase = parseIntCurrency(employee.allowances).coerceAtLeast((basic * 0.12f).toInt())
@@ -868,31 +955,37 @@ fun buildEmployeePayslips(employee: EmployeeRecord?): List<EmployeePayslipUi> {
 
     return listOf(
         EmployeePayslipUi(
-            id = "${employee.employeeId}-2026-03",
-            monthLabel = "March 2026",
-            paidOnLabel = "Paid on 31 Mar 2026",
+            id = "${employee.employeeId}-${SimpleDateFormat("yyyy-MM", Locale.US).format(currentMonth.time)}",
+            monthLabel = monthLabelFormatter.format(currentMonth.time),
+            paidOnLabel = currentMonthPaidLabel,
             basicSalary = basic,
             allowances = allowanceBase,
-            deductions = deductionBase
+            deductions = deductionBase,
+            payrollStatus = monthDecision.status,
+            rejectionReason = monthDecision.rejectionReason
         ),
         EmployeePayslipUi(
-            id = "${employee.employeeId}-2026-02",
-            monthLabel = "February 2026",
-            paidOnLabel = "Paid on 28 Feb 2026",
+            id = "${employee.employeeId}-${SimpleDateFormat("yyyy-MM", Locale.US).format(prevMonth1.time)}",
+            monthLabel = monthLabelFormatter.format(prevMonth1.time),
+            paidOnLabel = "Paid on ${paidOnFormatter.format(prevMonth1.time)}",
             basicSalary = basic,
             allowances = (allowanceBase * 0.85f).toInt(),
-            deductions = (deductionBase * 0.9f).toInt()
+            deductions = (deductionBase * 0.9f).toInt(),
+            payrollStatus = PayrollStatus.APPROVED
         ),
         EmployeePayslipUi(
-            id = "${employee.employeeId}-2026-01",
-            monthLabel = "January 2026",
-            paidOnLabel = "Paid on 31 Jan 2026",
+            id = "${employee.employeeId}-${SimpleDateFormat("yyyy-MM", Locale.US).format(prevMonth2.time)}",
+            monthLabel = monthLabelFormatter.format(prevMonth2.time),
+            paidOnLabel = "Paid on ${paidOnFormatter.format(prevMonth2.time)}",
             basicSalary = basic,
             allowances = (allowanceBase * 0.95f).toInt(),
-            deductions = (deductionBase * 1.05f).toInt()
+            deductions = (deductionBase * 1.05f).toInt(),
+            payrollStatus = PayrollStatus.APPROVED
         )
     )
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 private fun parseIntCurrency(value: String): Int {
     val digits = value.filter { it.isDigit() }

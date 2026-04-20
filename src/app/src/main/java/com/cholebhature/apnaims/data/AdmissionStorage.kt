@@ -45,6 +45,11 @@ object AdmissionStorage {
                 gradePercentage = obj.optString("gradePercentage"),
                 course = obj.optString("course"),
                 batch = obj.optString("batch"),
+                preferredSubject = obj.optString("preferredSubject"),
+                studentStatus = resolveStudentLifecycleStatus(
+                    obj.optString("studentStatus", "Active"),
+                    obj.optString("batch")
+                ),
                 studentCategory = obj.optString("studentCategory"),
                 customFields = custom
             )
@@ -85,6 +90,8 @@ object AdmissionStorage {
                     .put("gradePercentage", record.gradePercentage)
                     .put("course", record.course)
                     .put("batch", record.batch)
+                        .put("preferredSubject", record.preferredSubject)
+                        .put("studentStatus", record.studentStatus)
                     .put("studentCategory", record.studentCategory)
                     .put("customFields", customArr)
             )

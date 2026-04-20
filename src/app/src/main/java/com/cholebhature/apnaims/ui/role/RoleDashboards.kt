@@ -89,6 +89,21 @@ fun StudentDashboardScreen(
                     color = Color(0xFFDCE6F2),
                     fontSize = 12.sp
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                val studentStatus = student?.studentStatus ?: "Active"
+                StatusPill(
+                    text = studentStatus.uppercase(),
+                    bg = when (studentStatus.lowercase()) {
+                        "inactive" -> Color(0xFFF4DCDD)
+                        "alumni" -> Color(0xFFD8ECE2)
+                        else -> Color(0xFFDCE6FF)
+                    },
+                    fg = when (studentStatus.lowercase()) {
+                        "inactive" -> Color(0xFFB93A3A)
+                        "alumni" -> Color(0xFF1F7D4E)
+                        else -> Color(0xFF2E5AE8)
+                    }
+                )
             }
         }
 

@@ -27,10 +27,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,26 +49,56 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cholebhature.apnaims.data.EmployeeRecord
+import com.cholebhature.apnaims.data.PayrollDecision
+import com.cholebhature.apnaims.data.PayrollStatus
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 @Composable
 fun HrPayrollDashboardScreen(
     employees: List<EmployeeRecord>,
+    loadPayrollDecisions: (String) -> Map<String, PayrollDecision>,
+    onApprovePayslip: (employeeId: String, monthKey: String) -> Unit,
+    onRejectPayslip: (employeeId: String, reason: String, monthKey: String) -> Unit,
     modifier: Modifier = Modifier,
     onBack: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var rejectEmployeeId by remember { mutableStateOf<String?>(null) }
+    var rejectReason by remember { mutableStateOf("") }
+    val currentMonthCalendar = remember {
+        Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }
+    }
+    val currentMonthKey = remember { monthKey(currentMonthCalendar) }
+    val selectedMonthCalendar = remember {
+        Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }
+    }
+    var selectedMonthKey by remember { mutableStateOf(monthKey(selectedMonthCalendar)) }
+    var payrollDecisions by remember { mutableStateOf(loadPayrollDecisions(selectedMonthKey)) }
+    val selectedMonthIsCurrent = selectedMonthKey == currentMonthKey
+    val selectedMonthIsPast = selectedMonthCalendar.before(currentMonthCalendar)
+
+    LaunchedEffect(selectedMonthKey) {
+        payrollDecisions = loadPayrollDecisions(selectedMonthKey)
+        rejectEmployeeId = null
+        rejectReason = ""
+    }
 
     val payrollRows = employees.map { employee ->
         val gross = parseCurrencyToInt(employee.basicSalary)
-        val payrollStatus = if (employee.status.equals("Active", ignoreCase = true)) "PAID" else "PENDING"
+        val storedDecision = payrollDecisions[employee.employeeId]
+        val decision = when {
+            storedDecision != null -> storedDecision
+            selectedMonthIsPast -> PayrollDecision(status = PayrollStatus.APPROVED)
+            else -> PayrollDecision()
+        }
         PayrollRow(
             employee = employee,
             grossSalary = gross,
-            payrollStatus = payrollStatus
+            decision = decision
         )
     }
 
@@ -76,8 +111,8 @@ fun HrPayrollDashboardScreen(
             it.employee.employeeId.lowercase().contains(q)
     }
 
-    val approvedCount = payrollRows.count { it.payrollStatus == "PAID" }
-    val pendingCount = payrollRows.count { it.payrollStatus == "PENDING" }
+    val approvedCount = payrollRows.count { it.decision.status == PayrollStatus.APPROVED }
+    val pendingCount = payrollRows.count { it.decision.status == PayrollStatus.PENDING }
     val totalPayroll = payrollRows.sumOf { it.grossSalary }
 
     Column(
@@ -116,17 +151,49 @@ fun HrPayrollDashboardScreen(
                 .background(Color(0xFFEDEDEF), RoundedCornerShape(2.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            Icon(Icons.Outlined.KeyboardArrowLeft, contentDescription = null, tint = Color(0xFF666A73))
+            IconButton(
+                onClick = {
+                    selectedMonthCalendar.add(Calendar.MONTH, -1)
+                    selectedMonthKey = monthKey(selectedMonthCalendar)
+                },
+                modifier = Modifier.size(22.dp)
+            ) {
+                Icon(Icons.Outlined.KeyboardArrowLeft, contentDescription = null, tint = Color(0xFF666A73))
+            }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = SimpleDateFormat("MMMM yyyy", Locale.US).format(Date()),
+                text = SimpleDateFormat("MMMM yyyy", Locale.US).format(selectedMonthCalendar.time),
                 color = Color(0xFF252A32),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = Color(0xFF666A73))
+            IconButton(
+                onClick = {
+                    if (selectedMonthKey != currentMonthKey) {
+                        selectedMonthCalendar.add(Calendar.MONTH, 1)
+                        selectedMonthKey = monthKey(selectedMonthCalendar)
+                    }
+                },
+                modifier = Modifier.size(22.dp)
+            ) {
+                Icon(
+                    Icons.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = if (selectedMonthKey == currentMonthKey) Color(0xFFC3C6CD) else Color(0xFF666A73)
+                )
+            }
         }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = when {
+                selectedMonthIsCurrent -> "Approvals are open for this month"
+                else -> "Past month records are locked and read-only"
+            },
+            color = Color(0xFF6B7280),
+            fontSize = 12.sp
+        )
 
         Spacer(modifier = Modifier.height(18.dp))
 
@@ -171,7 +238,8 @@ fun HrPayrollDashboardScreen(
         }
 
         filteredRows.forEach { row ->
-            val isPending = row.payrollStatus == "PENDING"
+            val isPending = row.decision.status == PayrollStatus.PENDING
+            val isRejected = row.decision.status == PayrollStatus.REJECTED
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFEDEDEF)),
@@ -235,32 +303,121 @@ fun HrPayrollDashboardScreen(
                         Box(
                             modifier = Modifier
                                 .background(
-                                    if (isPending) Color(0xFFF3DFE0) else Color(0xFFD9DADF),
+                                    when (row.decision.status) {
+                                        PayrollStatus.PENDING -> Color(0xFFFFEBC4)
+                                        PayrollStatus.REJECTED -> Color(0xFFF3DFE0)
+                                        PayrollStatus.APPROVED -> Color(0xFFD9DADF)
+                                    },
                                     RoundedCornerShape(14.dp)
                                 )
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = row.payrollStatus,
-                                color = if (isPending) Color(0xFFD13232) else Color(0xFF171B22),
+                                text = when (row.decision.status) {
+                                    PayrollStatus.PENDING -> "PENDING"
+                                    PayrollStatus.REJECTED -> "REJECTED"
+                                    PayrollStatus.APPROVED -> "PAID"
+                                },
+                                color = when (row.decision.status) {
+                                    PayrollStatus.PENDING -> Color(0xFFB06A00)
+                                    PayrollStatus.REJECTED -> Color(0xFFD13232)
+                                    PayrollStatus.APPROVED -> Color(0xFF171B22)
+                                },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
 
-                    if (isPending) {
+                    if (isRejected && row.decision.rejectionReason.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = {},
-                            shape = RoundedCornerShape(2.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.Black)
-                        ) {
-                            Text("APPROVE PAYSLIP", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            text = "Reason: ${row.decision.rejectionReason}",
+                            color = Color(0xFF8A2D2D),
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    if (selectedMonthIsCurrent && (isPending || isRejected)) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    onApprovePayslip(row.employee.employeeId, selectedMonthKey)
+                                    payrollDecisions = payrollDecisions + (row.employee.employeeId to PayrollDecision(status = PayrollStatus.APPROVED))
+                                },
+                                shape = RoundedCornerShape(2.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.Black),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("APPROVE PAYSLIP", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+
+                            Button(
+                                onClick = {
+                                    rejectEmployeeId = row.employee.employeeId
+                                    rejectReason = ""
+                                },
+                                shape = RoundedCornerShape(2.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8D3131)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("REJECT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
                         }
                     }
                 }
             }
+        }
+
+        if (rejectEmployeeId != null) {
+            AlertDialog(
+                onDismissRequest = { rejectEmployeeId = null },
+                title = { Text("Reject Payslip", color = Color(0xFF1F2937)) },
+                text = {
+                    Column {
+                        Text("Please provide a reason. This will be shown to the employee.", color = Color(0xFF4B5563), fontSize = 13.sp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = rejectReason,
+                            onValueChange = { rejectReason = it },
+                            minLines = 3,
+                            placeholder = { Text("Enter rejection reason", color = Color(0xFF9CA3AF)) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                                focusedBorderColor = Color(0xFFD1D5DB),
+                                unfocusedBorderColor = Color(0xFFD1D5DB),
+                                focusedTextColor = Color(0xFF111827),
+                                unfocusedTextColor = Color(0xFF111827)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val employeeId = rejectEmployeeId
+                            val reason = rejectReason.trim()
+                            if (selectedMonthIsCurrent && employeeId != null && reason.isNotBlank()) {
+                                onRejectPayslip(employeeId, reason, selectedMonthKey)
+                                payrollDecisions = payrollDecisions + (employeeId to PayrollDecision(status = PayrollStatus.REJECTED, rejectionReason = reason))
+                                rejectEmployeeId = null
+                            }
+                        }
+                    ) {
+                        Text("Reject", color = Color(0xFF8D3131), fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { rejectEmployeeId = null }) {
+                        Text("Cancel", color = Color(0xFF6B7280))
+                    }
+                },
+                containerColor = Color.White
+            )
         }
     }
 }
@@ -268,7 +425,7 @@ fun HrPayrollDashboardScreen(
 private data class PayrollRow(
     val employee: EmployeeRecord,
     val grossSalary: Int,
-    val payrollStatus: String
+    val decision: PayrollDecision
 )
 
 private fun parseCurrencyToInt(raw: String): Int {
@@ -279,4 +436,8 @@ private fun parseCurrencyToInt(raw: String): Int {
 private fun formatRupees(amount: Int): String {
     val formatter = NumberFormat.getNumberInstance(Locale("en", "IN"))
     return "₹${formatter.format(amount)}"
+}
+
+private fun monthKey(calendar: Calendar): String {
+    return SimpleDateFormat("yyyy_MM", Locale.US).format(calendar.time)
 }

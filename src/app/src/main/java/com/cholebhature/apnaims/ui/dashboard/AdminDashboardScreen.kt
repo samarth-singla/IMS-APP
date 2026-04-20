@@ -3,6 +3,7 @@ package com.cholebhature.apnaims.ui.dashboard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Article
@@ -30,8 +32,8 @@ import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MonetizationOn
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.QueryBuilder
-import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.West
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,18 +41,33 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.cholebhature.apnaims.R
+import com.cholebhature.apnaims.data.ModuleOrderStorage
 
 private data class ModuleItem(
     val titleRes: Int,
@@ -76,19 +93,47 @@ private data class ActivityItem(
 fun AdminDashboardScreen(
     modifier: Modifier = Modifier,
     onSignOut: () -> Unit,
+    onOpenSettings: () -> Unit,
     onAdmissionClick: () -> Unit,
-    onHrClick: () -> Unit
+    onHrClick: () -> Unit,
+    onUnsupportedModuleClick: (Int) -> Unit
 ) {
-    val modules = listOf(
-        ModuleItem(R.string.module_admission, Icons.Outlined.AccountCircle),
-        ModuleItem(R.string.module_hr, Icons.Outlined.Groups),
-        ModuleItem(R.string.module_attendance, Icons.Outlined.CalendarMonth),
-        ModuleItem(R.string.module_finance, Icons.Outlined.MonetizationOn),
-        ModuleItem(R.string.module_timetable, Icons.Outlined.QueryBuilder),
-        ModuleItem(R.string.module_exams, Icons.Outlined.Assignment),
-        ModuleItem(R.string.module_messages, Icons.Outlined.ChatBubbleOutline),
-        ModuleItem(R.string.module_news, Icons.Outlined.Newspaper)
-    )
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    val normalizedQuery = query.trim().lowercase()
+    var draggedModuleTitleRes by remember { mutableStateOf<Int?>(null) }
+    var draggedOffsetX by remember { mutableStateOf(0f) }
+    var draggedOffsetY by remember { mutableStateOf(0f) }
+    val moduleBounds = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
+
+    val defaultModules = remember {
+        listOf(
+            ModuleItem(R.string.module_admission, Icons.Outlined.AccountCircle),
+            ModuleItem(R.string.module_hr, Icons.Outlined.Groups),
+            ModuleItem(R.string.module_attendance, Icons.Outlined.CalendarMonth),
+            ModuleItem(R.string.module_finance, Icons.Outlined.MonetizationOn),
+            ModuleItem(R.string.module_timetable, Icons.Outlined.QueryBuilder),
+            ModuleItem(R.string.module_exams, Icons.Outlined.Assignment),
+            ModuleItem(R.string.module_messages, Icons.Outlined.ChatBubbleOutline),
+            ModuleItem(R.string.module_news, Icons.Outlined.Newspaper)
+        )
+    }
+
+    val modules = remember {
+        val savedOrder = ModuleOrderStorage.load(context)
+        val byTitle = defaultModules.associateBy { it.titleRes }
+
+        val ordered = buildList {
+            savedOrder.forEach { titleRes ->
+                byTitle[titleRes]?.let { add(it) }
+            }
+            defaultModules.forEach { item ->
+                if (none { it.titleRes == item.titleRes }) add(item)
+            }
+        }
+
+        mutableStateListOf<ModuleItem>().apply { addAll(ordered) }
+    }
 
     val latestNews = listOf(
         NewsItem(
@@ -129,6 +174,23 @@ fun AdminDashboardScreen(
         )
     )
 
+    val filteredModules = modules.filter { module ->
+        normalizedQuery.isBlank() || stringResource(module.titleRes).lowercase().contains(normalizedQuery)
+    }
+
+    val filteredNews = latestNews.filter { item ->
+        normalizedQuery.isBlank() ||
+            stringResource(item.titleRes).lowercase().contains(normalizedQuery) ||
+            stringResource(item.descRes).lowercase().contains(normalizedQuery) ||
+            stringResource(item.tagRes).lowercase().contains(normalizedQuery)
+    }
+
+    val filteredActivities = activities.filter { item ->
+        normalizedQuery.isBlank() ||
+            stringResource(item.titleRes).lowercase().contains(normalizedQuery) ||
+            stringResource(item.descRes).lowercase().contains(normalizedQuery)
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -157,6 +219,16 @@ fun AdminDashboardScreen(
                 modifier = Modifier.padding(start = 4.dp)
             )
 
+            IconButton(onClick = onOpenSettings, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = null,
+                    tint = Color(0xFF5B6472)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
             Spacer(modifier = Modifier.weight(1f))
 
             Button(
@@ -177,26 +249,36 @@ fun AdminDashboardScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, Color(0xFF83B7FF), RoundedCornerShape(0.dp))
-                .background(Color(0xFFF5F5F5))
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = null,
-                tint = Color(0xFF7A7A7A)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.search_placeholder),
-                color = Color(0xFF6D6D6D),
-                fontSize = 14.sp
-            )
-        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = Color(0xFF7A7A7A)
+                )
+            },
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.search_placeholder),
+                    color = Color(0xFF6D6D6D),
+                    fontSize = 14.sp
+                )
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Color(0xFFF5F5F5),
+                unfocusedContainerColor = Color(0xFFF5F5F5),
+                focusedBorderColor = Color(0xFF83B7FF),
+                unfocusedBorderColor = Color(0xFF83B7FF),
+                focusedTextColor = Color(0xFF1C232D),
+                unfocusedTextColor = Color(0xFF1C232D),
+                cursorColor = Color(0xFF1C232D)
+            ),
+            shape = RoundedCornerShape(0.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Spacer(modifier = Modifier.height(18.dp))
 
@@ -246,20 +328,115 @@ fun AdminDashboardScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         SectionCard(title = stringResource(R.string.section_all_modules)) {
-            modules.chunked(4).forEachIndexed { rowIndex, rowItems ->
+            val canReorder = normalizedQuery.isBlank()
+
+            if (canReorder) {
+                Text(
+                    text = "Long press and drag modules to change order",
+                    color = Color(0xFF6A7078),
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            } else {
+                Text(
+                    text = "Clear search to reorder modules",
+                    color = Color(0xFF6A7078),
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (filteredModules.isEmpty()) {
+                Text(
+                    text = "No modules found for this search.",
+                    color = Color(0xFF6A7078),
+                    fontSize = 12.sp
+                )
+            }
+
+            filteredModules.chunked(4).forEachIndexed { rowIndex, rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     rowItems.forEach { module ->
+                        val moduleTitleRes = module.titleRes
+                        val isBeingDragged = draggedModuleTitleRes == moduleTitleRes
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .zIndex(if (isBeingDragged) 1f else 0f)
+                                .graphicsLayer {
+                                    if (isBeingDragged) {
+                                        translationX = draggedOffsetX
+                                        translationY = draggedOffsetY
+                                        scaleX = 1.07f
+                                        scaleY = 1.07f
+                                        alpha = 0.96f
+                                        shadowElevation = 22f
+                                    }
+                                }
+                                .onGloballyPositioned { coordinates ->
+                                    moduleBounds[moduleTitleRes] = coordinates.boundsInRoot()
+                                }
+                                .pointerInput(canReorder, moduleTitleRes, modules.size) {
+                                    if (!canReorder) return@pointerInput
+
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            draggedModuleTitleRes = moduleTitleRes
+                                            draggedOffsetX = 0f
+                                            draggedOffsetY = 0f
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            draggedOffsetX += dragAmount.x
+                                            draggedOffsetY += dragAmount.y
+                                        },
+                                        onDragEnd = {
+                                            val fromIndex = modules.indexOfFirst { it.titleRes == moduleTitleRes }
+                                            val sourceRect = moduleBounds[moduleTitleRes]
+                                            if (fromIndex != -1 && sourceRect != null) {
+                                                val droppedCenter = Offset(
+                                                    x = sourceRect.center.x + draggedOffsetX,
+                                                    y = sourceRect.center.y + draggedOffsetY
+                                                )
+
+                                                val targetTitleRes = moduleBounds
+                                                    .minByOrNull { (_, rect) ->
+                                                        val dx = rect.center.x - droppedCenter.x
+                                                        val dy = rect.center.y - droppedCenter.y
+                                                        dx * dx + dy * dy
+                                                    }
+                                                    ?.key
+
+                                                if (targetTitleRes != null) {
+                                                    val toIndex = modules.indexOfFirst { it.titleRes == targetTitleRes }
+                                                    if (toIndex != -1 && toIndex != fromIndex) {
+                                                        val moving = modules.removeAt(fromIndex)
+                                                        modules.add(toIndex, moving)
+                                                        ModuleOrderStorage.save(context, modules.map { it.titleRes })
+                                                    }
+                                                }
+                                            }
+                                            draggedModuleTitleRes = null
+                                            draggedOffsetX = 0f
+                                            draggedOffsetY = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggedModuleTitleRes = null
+                                            draggedOffsetX = 0f
+                                            draggedOffsetY = 0f
+                                        }
+                                    )
+                                }
                                 .clickable {
                                     if (module.titleRes == R.string.module_admission) {
                                         onAdmissionClick()
                                     } else if (module.titleRes == R.string.module_hr) {
                                         onHrClick()
+                                    } else {
+                                        onUnsupportedModuleClick(module.titleRes)
                                     }
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -301,7 +478,15 @@ fun AdminDashboardScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                latestNews.forEach { item ->
+                if (filteredNews.isEmpty()) {
+                    Text(
+                        text = "No news items match your search.",
+                        color = Color(0xFF6A7078),
+                        fontSize = 12.sp
+                    )
+                }
+
+                filteredNews.forEach { item ->
                     Card(
                         shape = RoundedCornerShape(10.dp),
                         colors = CardDefaults.cardColors(containerColor = Color(0xFFF4F4F4)),
@@ -348,7 +533,15 @@ fun AdminDashboardScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         SectionCard(title = stringResource(R.string.section_recent_activity), endIcon = Icons.Outlined.West) {
-            activities.forEachIndexed { index, item ->
+            if (filteredActivities.isEmpty()) {
+                Text(
+                    text = "No recent activities match your search.",
+                    color = Color(0xFF6A7078),
+                    fontSize = 12.sp
+                )
+            }
+
+            filteredActivities.forEachIndexed { index, item ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top
@@ -388,7 +581,7 @@ fun AdminDashboardScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                if (index != activities.lastIndex) {
+                if (index != filteredActivities.lastIndex) {
                     Spacer(modifier = Modifier.height(14.dp))
                 }
             }
