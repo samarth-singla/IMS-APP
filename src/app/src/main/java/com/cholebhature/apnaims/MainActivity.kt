@@ -880,6 +880,10 @@ private fun validateEmployeeDraft(draft: EmployeeFormData): String? {
 }
 
 private fun validateAdmissionDraft(draft: AdmissionFormData, settings: AdminSettings): String? {
+    if (!settings.autoGenerateUniqueId && draft.uniqueId.trim().isBlank()) {
+        return "Unique ID is required when Auto Generate Unique ID is turned off"
+    }
+
     val required = listOf(
         "Full Name" to draft.fullName,
         "Date of Birth" to draft.dateOfBirth,
